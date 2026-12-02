@@ -177,7 +177,7 @@ function switchMode(next: typeof mode.value) {
       </template>
       <form v-else class="paste-form" @submit.prevent="generatePasted">
         <p id="paste-hint" class="format-note">
-          名称和语言各写一行。只写 FR 也可以，系统会自动找到法语列。
+          语言代码单独一行，大小写均可。省略「主：」「副：」时，跳过空行，每两行依次作为主标题和副标题。
         </p>
         <textarea
           v-model="pasted"
@@ -185,7 +185,7 @@ function switchMode(next: typeof mode.value) {
           aria-describedby="paste-hint"
           rows="8"
           :disabled="busy"
-          placeholder="促销文案：&#10;FR&#10;1. 主：Notre sélection du jour&#10;副：Découvrez les nouveautés"
+          placeholder="en&#10;&#10;Find a pickup point near you&#10;Look for the pickup label.&#10;&#10;es&#10;&#10;Encuentra un punto de retiro&#10;Busca la etiqueta de retiro."
         />
         <button class="primary-button" :disabled="busy || !pasted.trim()" type="submit">
           生成并下载

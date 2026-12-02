@@ -38,14 +38,25 @@ export function parseSections(text: string, source: string): CopyRow[] | undefin
     if (!active || !section) return;
     const start = section.marker + 1;
     while (end > start && !lines[end - 1].text.trim()) end--;
-    const copy = lines
-      .slice(start, end)
-      .map((line, i) => (i === end - start - 1 ? line.text : line.text + line.ending))
-      .join('');
-    if (!copy.trim()) {
+    const content = lines.slice(start, end);
+    const nonempty = content.filter((line) => line.text.trim());
+    if (!nonempty.length) {
       throw new Error('第 ' + (section.marker + 1) + ' 行的语言标记后没有文案。');
     }
-    active.locales[section.locale] = parseCopy(copy);
+
+    if (nonempty.some((line) => copyLabel.test(line.text))) {
+      const copy = content
+        .map((line, i) => (i === content.length - 1 ? line.text : line.text + line.ending))
+        .join('');
+      active.locales[section.locale] = parseCopy(copy);
+      return;
+    }
+
+    const items = [];
+    for (let i = 0; i < nonempty.length; i += 2) {
+      items.push({ title: nonempty[i].text, subTitle: nonempty[i + 1]?.text ?? '' });
+    }
+    active.locales[section.locale] = items;
   }
 
   for (let index = 0; index < lines.length; index++) {
@@ -55,8 +66,17 @@ export function parseSections(text: string, source: string): CopyRow[] | undefin
     if (locale) {
       const candidate = lines[previousContent]?.text.trim() ?? '';
       const canBeName = candidate && !languageMarker(candidate) && !copyLabel.test(candidate);
+      const precedingCopy = section
+        ? lines.slice(section.marker + 1, index).filter((line) => line.text.trim())
+        : [];
+      // A complete pair owns its last line, even when the title and subtitle have a blank line between them.
+      const endsWithPlainSubtitle =
+        precedingCopy.length > 0 &&
+        precedingCopy.length % 2 === 0 &&
+        !precedingCopy.some((line) => copyLabel.test(line.text));
       const startsNamedBlock =
         canBeName &&
+        !endsWithPlainSubtitle &&
         (!active ||
           seen.has(locale) ||
           /[:：]$/.test(candidate) ||

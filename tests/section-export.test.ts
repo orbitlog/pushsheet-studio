@@ -22,6 +22,47 @@ const payload = names
   .join('\n');
 
 describe('named TXT and pasted copy', () => {
+  it('exports five unlabeled pairs per language without mistaking the last subtitle for a new name', async () => {
+    const pairs = (prefix: string) =>
+      Array.from({ length: 5 }, (_, i) => ({
+        title: prefix + ' ' + (i + 1),
+        subTitle: '  ' + prefix + ' ""pickup point"" 🇨🇱 ' + (i + 1) + ' ',
+      }));
+    const en = pairs('Pickup');
+    const es = pairs('Retiro');
+    const block = (code: string, items: typeof en) =>
+      [code, items.map(({ title, subTitle }) => title + '\n\n' + subTitle).join('\n\n\n')].join(
+        '\n\n',
+      );
+    const text = block('en', en) + '\n\n\n' + block('eS', es);
+
+    const [row, extra] = readTextSource(text, 'paste');
+    expect(extra).toBeUndefined();
+    expect(row.locales).toEqual({ en, es });
+    const uploaded = await readSource(new TextEncoder().encode(text), 'upload.txt');
+    expect(uploaded).toEqual([{ ...row, source: 'upload.txt' }]);
+
+    const template = { ...(await inspectTemplate(await defaultBytes())), extendRows: true };
+    const [file] = await exportBatch(uploaded, template);
+    const { sheets } = await readWorkbook(file.bytes);
+    for (const [copy, column] of [
+      [en, template.locales.en_US],
+      [es, template.locales.es_ES],
+    ] as const) {
+      expect(sheets[0].rows.slice(1).map((cells) => cells[column])).toEqual(
+        copy.flatMap(({ title, subTitle }) => [title, subTitle]),
+      );
+    }
+  });
+
+  it('keeps the final title when an unlabeled section has an odd number of copy lines', () => {
+    const [row] = readTextSource('FR\nTitre\n\nSous-titre\n\nNouveau titre', 'paste');
+    expect(row.locales.fr).toEqual([
+      { title: 'Titre', subTitle: 'Sous-titre' },
+      { title: 'Nouveau titre', subTitle: '' },
+    ]);
+  });
+
   it('exports seven named sheets with five bilingual groups via the bundled template', async () => {
     const markdown = payload.replace(/\n/g, '\\\r\n');
     const pasted = readTextSource(markdown, 'paste');
