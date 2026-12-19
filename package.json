@@ -16,8 +16,8 @@
     "format": "prettier --write src tests docs README.md package.json tsconfig.json vite.config.ts index.html"
   },
   "dependencies": {
-    "jszip": "^3.10.1",
     "@lucide/vue": "^1.79.0",
+    "jszip": "^3.10.1",
     "papaparse": "^5.5.3",
     "vue": "^3.5.24"
   },
@@ -26,8 +26,9 @@
     "@types/papaparse": "^5.3.16",
     "@vitejs/plugin-vue": "^5.2.4",
     "jsdom": "^26.1.0",
-    "typescript": "~5.7.3",
     "prettier": "^3.6.2",
+    "typescript": "~5.7.3",
+    "undici": "^7.30.5",
     "vite": "^6.4.1",
     "vitest": "^5.1.1",
     "vue-tsc": "^3.3.14"

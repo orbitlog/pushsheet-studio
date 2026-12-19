@@ -2,6 +2,10 @@
 import { ref, shallowRef } from 'vue';
 import { Clipboard, Download, FileSpreadsheet, LoaderCircle, ShieldCheck } from '@lucide/vue';
 import FileUploader from './components/FileUploader.vue';
+import { defineAsyncComponent } from 'vue';
+const ChatWindow = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('./components/ChatWindow.vue'))
+  : null;
 import { downloadFile, exportBatch, packageDownload } from './core/export-batch';
 import { inspectTemplate } from './core/inspect-template';
 import { MAX_FILE_SIZE } from './core/ooxml';
@@ -246,4 +250,5 @@ function switchMode(next: typeof mode.value) {
       <ShieldCheck :size="17" aria-hidden="true" />文件仅在当前浏览器内处理。
     </p>
   </main>
+  <ChatWindow v-if="ChatWindow" />
 </template>
