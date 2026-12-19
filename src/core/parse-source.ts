@@ -63,6 +63,19 @@ export function readTextSource(text: string, name: string): CopyRow[] {
   return parseSections(text, name) ?? parseDelimited(text, name);
 }
 
+export function readPastedCopy(text: string): CopyRow[] {
+  const rows = readTextSource(text, '粘贴的文案');
+  for (const row of rows) {
+    for (const items of Object.values(row.locales)) {
+      for (const item of items) {
+        item.title = item.title.trim();
+        item.subTitle = item.subTitle.trim();
+      }
+    }
+  }
+  return rows;
+}
+
 export async function readSource(bytes: Uint8Array, name: string): Promise<CopyRow[]> {
   if (bytes.length > MAX_FILE_SIZE) throw new Error('单个文件不能超过 20 MB。');
   if (/\.xlsx$/i.test(name)) {

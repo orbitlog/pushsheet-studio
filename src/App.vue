@@ -5,7 +5,7 @@ import FileUploader from './components/FileUploader.vue';
 import { downloadFile, exportBatch, packageDownload } from './core/export-batch';
 import { inspectTemplate } from './core/inspect-template';
 import { MAX_FILE_SIZE } from './core/ooxml';
-import { readSource, readTextSource } from './core/parse-source';
+import { readPastedCopy, readSource } from './core/parse-source';
 import type { CopyRow, ExportFile, TemplateInfo } from './types';
 
 const templateName = ref('');
@@ -120,7 +120,7 @@ function generatePasted() {
     if (new TextEncoder().encode(pasted.value).length > MAX_FILE_SIZE)
       throw new Error('粘贴的内容不能超过 20 MB。');
     return requireCopy(
-      readTextSource(pasted.value, '粘贴的文案'),
+      readPastedCopy(pasted.value),
       '没找到文案。请分别用一行写名称和语言标记，例如 FR。',
     );
   }, '正在读取粘贴的文案…');

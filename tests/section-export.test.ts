@@ -3,8 +3,24 @@ import JSZip from 'jszip';
 import { exportBatch, packageDownload } from '../src/core/export-batch';
 import { inspectTemplate } from '../src/core/inspect-template';
 import { elements, readWorkbook, xml } from '../src/core/ooxml';
-import { readSource, readTextSource } from '../src/core/parse-source';
+import { readPastedCopy, readSource, readTextSource } from '../src/core/parse-source';
 import { defaultBytes } from './fixtures';
+
+it('trims only pasted title and subtitle edges across languages and groups', async () => {
+  const text =
+    'EN\n主：　🔥 Hello  world! \t\n副：\tLine one\n  Line two　\nES\n Hola!　\n\tOferta  hoy \n Otra ';
+  const [row] = readPastedCopy(text);
+  expect(row.locales.en).toEqual([{ title: '🔥 Hello  world!', subTitle: 'Line one\n  Line two' }]);
+  expect(row.locales.es).toEqual([
+    { title: 'Hola!', subTitle: 'Oferta  hoy' },
+    { title: 'Otra', subTitle: '' },
+  ]);
+  const [uploaded] = await readSource(new TextEncoder().encode(text), 'copy.txt');
+  expect(uploaded.locales.en[0]).toEqual({
+    title: '　🔥 Hello  world! \t',
+    subTitle: '\tLine one\n  Line two　',
+  });
+});
 
 const names = ['示例一', '示例二', '示例三', '示例四', '示例五', '示例六', 'Example VII'];
 const payload = names
