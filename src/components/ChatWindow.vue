@@ -1,8 +1,43 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue';
-import { MessageCircle, X, Trash2, Copy, Send, Square } from '@lucide/vue';
+import { MessageCircle, X, Trash2, Copy, Send, Square, Settings } from '@lucide/vue';
 
-type Message = { role: 'user' | 'assistant'; content: string };
+import { chat, providers, type Provider, type Message } from '../chat';
+const provider = ref<Provider>('DeepSeek');
+const model = ref(providers.DeepSeek.model);
+const ready = ref(false);
+const layout = ref(true);
+const password = ref<HTMLInputElement>();
+let key = '';
+function resetConnection() {
+  if (busy.value) return;
+  key = '';
+  if (password.value) password.value.value = '';
+  ready.value = false;
+  clear();
+}
+function changeProvider() {
+  resetConnection();
+  model.value = providers[provider.value].model;
+}
+function start() {
+  const value = password.value?.value.trim();
+  if (
+    !value ||
+    !/^[!-~]+$/.test(value) ||
+    !model.value.trim() ||
+    model.value.includes(value) ||
+    /sk-/.test(model.value)
+  ) {
+    error.value = '请检查模型名称和 API Key，密钥只能填在密码框。';
+    return;
+  }
+  key = value;
+  password.value!.value = '';
+  ready.value = true;
+  error.value = '';
+  nextTick(() => field.value?.focus());
+}
 const open = ref(false);
 const messages = ref<Message[]>([]);
 const draft = ref('');
@@ -20,6 +55,7 @@ function scroll() {
   });
 }
 function toggle() {
+  if (!ready.value && password.value) password.value.value = '';
   open.value = !open.value;
   nextTick(() => (open.value ? field.value : trigger.value)?.focus());
   if (open.value) scroll();
@@ -49,37 +85,42 @@ function keydown(e: KeyboardEvent) {
 }
 async function send() {
   const content = draft.value.trim();
-  if (!content || busy.value) return;
-  if (/sk-(?:proj-)?[\w-]{20,}/.test(content)) {
-    error.value = '请移除消息中的密钥，密钥只应填写在 .env.local 中。';
+  if (!ready.value || !content || busy.value) return;
+  if (content.includes(key) || /sk-(?:proj-)?[\w-]{20,}/.test(content)) {
+    error.value = '请移除消息中的密钥，密钥只应填写在 设置的 API Key 输入框 中。';
     return;
   }
   controller = new AbortController();
+  const timer = setTimeout(() => controller?.abort('timeout'), 120000);
   let received = false;
   busy.value = true;
   error.value = draft.value = '';
   messages.value.push({ role: 'user', content });
   scroll();
   try {
-    const response = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(messages.value.slice(-11)),
-      signal: controller.signal,
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      error.value = data.message;
+    const data = await chat(
+      provider.value,
+      key,
+      model.value.trim(),
+      messages.value,
+      layout.value,
+      controller.signal,
+    );
+    if (!data.message) {
+      error.value = data.error || '回复为空。';
       return;
     }
     received = true;
-    const formatted = data.message.replace(/^```\r?\n|\r?\n```$/g, '');
-    messages.value.push({ role: 'assistant', content: formatted });
+    messages.value.push({ role: 'assistant', content: data.message });
   } catch {
-    error.value = controller.signal.aborted
-      ? '已停止生成。'
-      : '无法连接本机服务，请确认开发服务正在运行。';
+    error.value =
+      controller.signal.reason === 'timeout'
+        ? '请求超时，请重试。'
+        : controller.signal.aborted
+          ? '已停止生成。'
+          : '连接失败，请检查网络或服务商是否允许浏览器访问。';
   } finally {
+    clearTimeout(timer);
     if (!received) {
       messages.value.pop();
       draft.value = content;
@@ -100,6 +141,16 @@ async function send() {
       <header>
         <MessageCircle :size="21" /><strong>AI 文案助手</strong>
         <button
+          v-if="ready"
+          :disabled="busy"
+          title="清除密钥和对话，重新设置"
+          aria-label="重新设置"
+          @click="resetConnection"
+        >
+          <Settings :size="17" />
+        </button>
+        <button
+          v-if="ready"
           title="清空对话"
           aria-label="清空对话"
           :disabled="busy || !messages.length"
@@ -109,45 +160,96 @@ async function send() {
         </button>
         <button aria-label="收起聊天" title="收起聊天" @click="toggle"><X :size="20" /></button>
       </header>
-      <div class="history" ref="log" role="log">
-        <div class="intro-chat" v-if="!messages.length">
-          <strong>AliExpress 多语言文案排版</strong>
-          <p>
-            粘贴 Push 或 EDM
-            原文，支持混排、表格和编号列表。自动按语言分组、配对主副标题，默认保留原文。
-          </p>
-        </div>
-        <article v-for="(m, i) in messages" :key="i" :class="m.role">
-          <pre v-if="m.role === 'assistant'"><code>{{ m.content }}</code></pre>
-          <p v-else>{{ m.content }}</p>
-          <button v-if="m.role === 'assistant'" @click="copy(m, i)">
-            <Copy :size="13" />{{ copied === i ? '已复制' : '复制' }}
-          </button>
-        </article>
-        <p v-if="busy">正在整理文案…</p>
-      </div>
-      <footer>
+      <div class="settings" v-if="!ready">
+        <strong>连接你的 AI 账户</strong>
+        <label
+          >服务商<select v-model="provider" @change="changeProvider">
+            <option v-for="(_, name) in providers" :key="name">{{ name }}</option>
+          </select></label
+        >
+        <label>模型名称<input v-model.trim="model" maxlength="100" autocomplete="off" /></label>
+        <label
+          >API Key<input
+            ref="password"
+            type="password"
+            placeholder="输入所选服务商的密钥"
+            autocomplete="off"
+            spellcheck="false"
+            @keydown.enter.prevent="start"
+        /></label>
+        <small
+          >发送时，浏览器将密钥和最近的对话直接发往
+          {{
+            providers[provider].url.split('/')[2]
+          }}，费用由你的账户承担。请使用受限密钥，仅在可信设备上操作。</small
+        >
+        <small>密钥只保存在当前页面内存中。收起窗口会保留密钥，刷新页面或重新设置可清除。</small>
         <p v-if="error" role="alert">{{ error }}</p>
-        <div class="compose">
-          <textarea
-            ref="field"
-            v-model="draft"
+        <button class="start" @click="start">开始对话</button>
+      </div>
+      <template v-else>
+        <div class="modes">
+          <button
+            v-for="mode in [true, false]"
+            :key="String(mode)"
             :disabled="busy"
-            maxlength="4000"
-            rows="2"
-            aria-label="聊天消息"
-            placeholder="粘贴营销文案，Shift + Enter 换行"
-            @keydown="keydown"
-          ></textarea>
-          <button v-if="busy" aria-label="停止生成" @click="controller?.abort()">
-            <Square :size="16" />
-          </button>
-          <button v-else aria-label="发送" :disabled="!draft.trim()" @click="send">
-            <Send :size="17" />
+            :aria-pressed="layout === mode"
+            @click="
+              layout = mode;
+              error = '';
+            "
+          >
+            {{ mode ? '文案排版' : '自由对话' }}
           </button>
         </div>
-        <small>仅将聊天消息发送至 OpenAI，刷新后清空对话。</small>
-      </footer>
+        <div class="history" ref="log" role="log">
+          <div class="intro-chat" v-if="!messages.length">
+            <strong v-if="!layout">你好，有什么可以帮你？</strong
+            ><template v-else
+              ><strong>AliExpress 多语言文案排版</strong>
+              <p>
+                粘贴 Push 或 EDM
+                原文，支持混排、表格和编号列表。自动按语言分组、配对主副标题，默认保留原文。
+              </p></template
+            >
+          </div>
+          <article v-for="(m, i) in messages" :key="i" :class="m.role">
+            <pre v-if="m.role === 'assistant'"><code>{{ m.content }}</code></pre>
+            <p v-else>{{ m.content }}</p>
+            <button v-if="m.role === 'assistant'" @click="copy(m, i)">
+              <Copy :size="13" />{{ copied === i ? '已复制' : '复制' }}
+            </button>
+          </article>
+          <p v-if="busy">正在生成…</p>
+        </div>
+        <footer>
+          <p v-if="error" role="alert">{{ error }}</p>
+          <div class="compose">
+            <textarea
+              ref="field"
+              v-model="draft"
+              :disabled="busy"
+              maxlength="4000"
+              rows="2"
+              aria-label="聊天消息"
+              :placeholder="
+                layout ? '粘贴营销文案，Shift + Enter 换行' : '输入消息，Shift + Enter 换行'
+              "
+              @keydown="keydown"
+            ></textarea>
+            <button v-if="busy" aria-label="停止生成" @click="controller?.abort()">
+              <Square :size="16" />
+            </button>
+            <button v-else aria-label="发送" :disabled="!draft.trim()" @click="send">
+              <Send :size="17" />
+            </button>
+          </div>
+          <small>{{ provider }} · {{ model }}</small
+          ><button class="disconnect" :disabled="busy" @click="resetConnection">
+            清除密钥和对话
+          </button>
+        </footer></template
+      >
     </section>
   </div>
 </template>
@@ -286,5 +388,66 @@ textarea {
   color: inherit;
   border: none;
   outline: none;
+}
+
+.settings {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  overflow: auto;
+  align-content: start;
+}
+.settings label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+.settings input,
+.settings select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px;
+}
+.settings small {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.start {
+  background: var(--accent);
+  color: white;
+  justify-content: center;
+  padding: 11px;
+}
+.start:hover {
+  background: #10513f;
+}
+.modes {
+  display: flex;
+  padding: 8px 14px;
+  gap: 6px;
+}
+.modes [aria-pressed='true'] {
+  background: #e5f1eb;
+  color: var(--accent);
+  font-weight: 600;
+}
+.disconnect {
+  float: right;
+  color: var(--accent);
+  font-size: 12px;
+  padding: 2px;
+}
+footer small {
+  overflow-wrap: anywhere;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 </style>
